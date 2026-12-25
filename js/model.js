@@ -1,8 +1,8 @@
 export const KINDS = {
-  stay: { label: '숙소', mark: '숙' },
-  food: { label: '맛집', mark: '맛' },
-  move: { label: '교통편', mark: '교' },
-  sight: { label: '관광지', mark: '관' },
+  stay: { label: '숙소', mark: '🏨' },
+  food: { label: '맛집', mark: '🍜' },
+  move: { label: '교통편', mark: '🚆' },
+  sight: { label: '관광지', mark: '📷' },
   shop: { label: '쇼핑', mark: '쇼' },
   etc: { label: '기타', mark: '기' },
 };
