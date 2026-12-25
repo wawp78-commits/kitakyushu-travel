@@ -1,6 +1,6 @@
 import { KINDS } from './model.js';
 import { dayEntries, departStay, moveUntimed, planDates, stayFor, todayInJapan } from './schedule.js';
-import { directionsUrl, placeOf, searchUrl } from './links.js';
+import { directionsUrl, placeOf, searchUrl, telUrl, webUrl } from './links.js';
 import { coordState, dropExpired } from './coords.js';
 import { makeBackup, mergeItems, parseBackup } from './backup.js';
 import { openStore } from './store.js';
@@ -62,10 +62,18 @@ function whenText(item) {
   return end ? `${start || '시작 미정'} ~ ${end}` : start;
 }
 
+function photoFigure(item, photo, index) {
+  const image = h('img', { src: photo.src, alt: `${item.name} 사진 ${index + 1}`, referrerpolicy: 'strict-origin-when-cross-origin', onerror: (e) => e.target.closest('figure').remove() });
+  const page = webUrl(photo.page);
+  return h('figure', {},
+    page ? linkOut(image, page, '') : image,
+    h('figcaption', {}, photo.authors.map((a) => (webUrl(a.url) ? linkOut(a.name, webUrl(a.url), '') : h('span', {}, a.name)))));
+}
+
 function liveInfo(item) {
   const info = state.live.get(item.id);
   if (!info) {
-    return button('평점과 영업시간 보기', async (event) => {
+    return button('평점, 영업시간, 사진 보기', async (event) => {
       const target = event.currentTarget;
       target.disabled = true;
       target.textContent = '불러오는 중';
@@ -79,9 +87,15 @@ function liveInfo(item) {
       }
     }, 'btn');
   }
+  const tel = telUrl(info.dial);
+  const site = webUrl(info.website);
   return h('div', { class: 'live' },
+    info.photos.length ? h('div', { class: 'photos' }, info.photos.map((photo, i) => photoFigure(item, photo, i))) : h('p', {}, '등록된 사진이 없습니다.'),
     h('p', {}, info.rating === null ? '등록된 평점이 없습니다.' : `평점 ${info.rating} (${info.count.toLocaleString('ko-KR')}명)`),
     info.hours.length ? h('ul', {}, info.hours.map((line) => h('li', {}, line))) : h('p', {}, '등록된 영업시간이 없습니다.'),
+    (tel || site) && h('div', { class: 'actions' },
+      tel && h('a', { class: 'btn', href: tel }, `전화 ${info.phone || info.dial}`),
+      site && linkOut('홈페이지 열기', site)),
     h('p', { class: 'source', translate: 'no' }, 'Google Maps'));
 }
 

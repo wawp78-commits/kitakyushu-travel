@@ -13,6 +13,14 @@ export function searchUrl({ query, placeId }) {
   return `https://www.google.com/maps/search/?${params}`;
 }
 
+/** 구글이 준 주소는 http와 https만 연다. */
+export const webUrl = (value) => (/^https?:\/\//i.test(value ?? '') ? String(value) : '');
+
+export function telUrl(phone) {
+  const digits = (phone ?? '').replace(/[^\d+]/g, '');
+  return digits ? `tel:${digits}` : '';
+}
+
 /** origin이 null이면 구글 지도가 현재 위치에서 출발한다. */
 export function directionsUrl(origin, destination, mode) {
   const params = new URLSearchParams({ api: '1' });

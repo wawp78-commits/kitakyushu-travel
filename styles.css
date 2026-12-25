@@ -70,6 +70,12 @@ input::placeholder, textarea::placeholder { color: #60747f; opacity: 1; }
 .detail dl div { display: grid; grid-template-columns: 72px minmax(0, 1fr); }
 .detail dt { color: var(--soft); } .detail dd { white-space: pre-wrap; }
 .live { margin-top: 12px; padding: 10px 12px; background: var(--mist); border-radius: 6px; font-size: .92rem; }
+.live .source { color: #5e5e5e; margin-top: 8px; }
+.photos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.photos figure { margin: 0; min-width: 0; }
+.photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: var(--line); }
+.photos figcaption { display: grid; font-size: .75rem; }
+.photos figcaption > * { padding: 4px 0; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail > .btn { margin-top: 8px; }
 .empty { padding: 28px 0; max-width: 34ch; }
 

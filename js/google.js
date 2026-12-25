@@ -115,12 +115,23 @@ export async function fetchLocation(placeId) {
   return { lat: place.location.lat(), lng: place.location.lng() };
 }
 
+const PHOTO_COUNT = 3;
+
+/** 사진 주소는 구글 규정에 따라 저장하지 않고 화면에 보일 때만 쓴다. */
 export async function fetchLiveInfo(placeId) {
-  const place = await fetchPlace(placeId, ['rating', 'userRatingCount', 'regularOpeningHours']);
+  const place = await fetchPlace(placeId, ['rating', 'userRatingCount', 'regularOpeningHours', 'nationalPhoneNumber', 'internationalPhoneNumber', 'websiteURI', 'photos']);
   return {
     rating: place.rating ?? null,
     count: place.userRatingCount ?? 0,
     hours: place.regularOpeningHours?.weekdayDescriptions ?? [],
+    phone: place.nationalPhoneNumber ?? '',
+    dial: place.internationalPhoneNumber ?? place.nationalPhoneNumber ?? '',
+    website: place.websiteURI ?? '',
+    photos: (place.photos ?? []).slice(0, PHOTO_COUNT).map((photo) => ({
+      src: photo.getURI({ maxWidth: 400, maxHeight: 400 }),
+      page: photo.googleMapsURI ?? '',
+      authors: (photo.authorAttributions ?? []).map((a) => ({ name: a.displayName ?? '', url: a.uri ?? '' })),
+    })),
   };
 }
 
