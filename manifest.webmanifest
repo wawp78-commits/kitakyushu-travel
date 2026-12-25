@@ -1,0 +1,11 @@
+{
+  "name": "기타큐슈 여행",
+  "short_name": "기타큐슈",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e8eff2",
+  "theme_color": "#1b4a63",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

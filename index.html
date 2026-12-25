@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b4a63">
+  <meta name="color-scheme" content="light">
+  <title>기타큐슈 여행</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-tab="list">
+  <header class="top">
+    <div>
+      <h1>기타큐슈 여행</h1>
+      <p id="trip"></p>
+    </div>
+    <button type="button" class="btn" id="add">직접 추가</button>
+    <svg class="bridge" viewBox="0 0 440 44" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 14 Q60 34 120 4 Q220 58 320 4 Q380 34 440 14 M0 38 H440 M120 2 V44 M320 2 V44 M30 23 V38 M60 25 V38 M90 18 V38 M150 17 V38 M185 27 V38 M220 31 V38 M255 27 V38 M290 17 V38 M350 18 V38 M380 25 V38 M410 23 V38"/>
+    </svg>
+  </header>
+  <p id="offline" hidden>오프라인입니다. 저장한 목록과 일정을 보고 고칠 수 있습니다.</p>
+  <p id="fatal" hidden>이 브라우저에 데이터를 저장할 수 없습니다. 시크릿 모드를 끄거나 다른 브라우저에서 여세요.</p>
+
+  <nav aria-label="화면">
+    <button type="button" data-to="map">지도</button>
+    <button type="button" data-to="list">목록</button>
+    <button type="button" data-to="plan">일정</button>
+    <button type="button" data-to="settings">설정</button>
+  </nav>
+
+  <main>
+    <section id="pane-map" aria-label="지도">
+      <div class="map-top">
+        <input id="search" type="search" placeholder="구글 지도에서 장소 검색" aria-label="구글 지도에서 장소 검색" autocomplete="off" disabled>
+        <div id="linking" hidden></div>
+        <div id="suggestions" hidden></div>
+        <div data-filters></div>
+      </div>
+      <div class="map-area">
+        <div id="map"></div>
+        <div id="map-notice"></div>
+        <p id="unlocated"></p>
+        <button type="button" class="btn" id="locate">현재 위치</button>
+        <div id="pick" class="sheet" hidden></div>
+        <div id="card" class="sheet" hidden></div>
+      </div>
+    </section>
+
+    <section id="pane-list" aria-label="목록">
+      <input id="query" type="search" placeholder="저장한 이름과 메모에서 찾기" aria-label="저장한 이름과 메모에서 찾기">
+      <div data-filters></div>
+      <div id="items"></div>
+    </section>
+
+    <section id="pane-plan" aria-label="일정"><div id="plan"></div></section>
+
+    <section id="pane-settings" aria-label="설정">
+      <form id="trip-form">
+        <h2>여행 날짜</h2>
+        <div class="fields">
+          <label class="field"><span>떠나는 날</span><input type="date" id="trip-start"></label>
+          <label class="field"><span>돌아오는 날</span><input type="date" id="trip-end"></label>
+        </div>
+        <button class="btn main">날짜 저장</button>
+      </form>
+
+      <form id="key-form">
+        <h2>구글 지도 연결</h2>
+        <p>키는 이 기기의 브라우저에만 저장하며 백업 파일에는 넣지 않습니다.</p>
+        <label class="field"><span>API 키</span><input type="password" id="api-key" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span>지도 ID</span><input type="text" id="map-id" autocomplete="off" spellcheck="false" placeholder="비워두면 테스트용 지도 ID를 씁니다"></label>
+        <button class="btn main">저장하고 연결</button>
+        <details>
+          <summary>키를 만들고 요금을 막는 방법</summary>
+          <ol>
+            <li><a href="https://console.cloud.google.com/google/maps-apis" target="_blank" rel="noopener noreferrer">구글 지도 콘솔</a>에서 프로젝트를 만들고 결제 수단을 등록합니다.</li>
+            <li>Maps JavaScript API와 Places API (New)를 켭니다.</li>
+            <li>API 키를 만들고 웹사이트 제한에 <code id="origin"></code> 주소를 넣습니다. 앱 주소가 바뀌면 새 주소도 추가합니다.</li>
+            <li>API 제한에서 위 두 API만 고릅니다.</li>
+            <li>각 API의 할당량 화면에서 하루 요청 한도를 낮게 정합니다. 요청을 실제로 막는 것은 이 한도입니다.</li>
+            <li>결제 화면에서 예산 알림을 만듭니다. 알림은 메일만 보내며 요금을 자동으로 막지 않습니다.</li>
+          </ol>
+        </details>
+      </form>
+
+      <div class="block">
+        <h2>백업과 복원</h2>
+        <p>데이터는 이 기기에만 있습니다. 다른 기기로 옮기려면 백업 파일을 받아 그 기기에서 복원하세요. 백업 파일에는 예약번호가 들어 있으니 주의해서 보관하세요.</p>
+        <div class="actions">
+          <button type="button" class="btn main" id="backup">백업 파일 받기</button>
+          <label class="btn file">백업 파일 복원<input type="file" id="backup-file" accept=".json,application/json"></label>
+        </div>
+        <div id="restore" aria-live="polite"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title"></dialog>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
