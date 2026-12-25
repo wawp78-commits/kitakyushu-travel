@@ -477,7 +477,15 @@ async function readBackup(event) {
 
 // ---------- 전체 ----------
 
+/** 넓은 화면에서 왼쪽 창을 접으면 지도만 크게 보인다. */
+function showSide(open) {
+  document.body.dataset.side = open ? 'open' : 'hidden';
+  $('#side').setAttribute('aria-expanded', String(open));
+  $('#side').textContent = open ? '왼쪽 창 숨기기' : '왼쪽 창 보기';
+}
+
 function setTab(tab) {
+  showSide(true);
   state.tab = wide.matches && tab === 'map' ? 'list' : tab;
   document.body.dataset.tab = state.tab;
   for (const b of document.querySelectorAll('nav [data-to]')) {
@@ -523,6 +531,7 @@ async function start() {
   if (expired.length) await attempt(() => change(() => store.putMany(expired.map((i) => dropExpired(i)))));
 
   document.querySelectorAll('nav [data-to]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.to)));
+  $('#side').addEventListener('click', () => showSide(document.body.dataset.side === 'hidden'));
   $('#add').addEventListener('click', () => edit({}));
   $('#query').addEventListener('input', (e) => { state.query = e.target.value; renderList(); });
   $('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(suggest, 350); });

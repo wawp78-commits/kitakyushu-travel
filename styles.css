@@ -104,6 +104,7 @@ input::placeholder, textarea::placeholder { color: #60747f; opacity: 1; }
 #suggestions > p { padding: 10px 14px; }
 #linking { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }
 .map-area { position: relative; flex: 1; min-height: 0; background: #d5e2e7; }
+#side { display: none; }
 #map { position: absolute; inset: 0; }
 #map-notice { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; background: #d5e2e7; }
 #map-notice p { max-width: 34ch; }
@@ -157,6 +158,11 @@ dialog .chips { flex-wrap: wrap; overflow: visible; } dialog legend { font-size:
   #pane-map, [data-tab] #pane-map { grid-column: 2; grid-row: 1 / -1; display: flex; flex-direction: column; overflow: hidden; }
   #pane-map [data-filters], #card { display: none !important; }
   .chips { flex-wrap: wrap; }
+  .map-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
+  #side { display: inline-flex; }
+  #linking { grid-column: 1 / -1; }
+  [data-side=hidden] { grid-template-columns: 0 minmax(0, 1fr); }
+  [data-side=hidden] :is(.top, #offline, #fatal, nav, main > section:not(#pane-map)) { display: none !important; }
   .sheet { inset: auto auto 24px 24px; width: 380px; border-radius: 8px; border: 0; }
   #locate { left: auto; right: 64px; bottom: 28px; }
   #toast { left: 220px; bottom: 24px; max-width: 410px; }
