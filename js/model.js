@@ -3,9 +3,20 @@ export const KINDS = {
   food: { label: '맛집', mark: '🍜' },
   move: { label: '교통편', mark: '🚆' },
   sight: { label: '관광지', mark: '📷' },
-  shop: { label: '쇼핑', mark: '쇼' },
-  etc: { label: '기타', mark: '기' },
+  shop: { label: '쇼핑', mark: '🛍️' },
+  etc: { label: '기타', mark: '📌' },
 };
+
+const VEHICLES = [
+  [/비행기|항공/, '✈️'], [/연락선|페리|여객선|^배/, '⛴️'], [/버스/, '🚌'], [/신칸센/, '🚄'],
+  [/지하철/, '🚇'], [/택시/, '🚕'], [/렌터카|자동차/, '🚗'], [/도보/, '🚶'],
+];
+
+/** 교통편은 수단에 맞는 그림을 쓴다. */
+export function markOf(item) {
+  const vehicle = item.kind === 'move' && VEHICLES.find(([pattern]) => pattern.test(item.details.mode));
+  return vehicle ? vehicle[1] : KINDS[item.kind].mark;
+}
 
 const DETAIL_KEYS = ['endDate', 'endTime', 'booking', 'menu', 'mode', 'from', 'to', 'number', 'seat'];
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1b4a63">
+  <meta name="theme-color" content="#0066b3">
   <meta name="color-scheme" content="light">
   <title>기타큐슈 여행</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -16,7 +16,7 @@
       <h1>기타큐슈 여행</h1>
       <p id="trip"></p>
     </div>
-    <button type="button" class="btn" id="add">직접 추가</button>
+    <button type="button" class="btn" id="add">추가</button>
     <svg class="bridge" viewBox="0 0 440 44" preserveAspectRatio="none" aria-hidden="true">
       <path d="M0 14 Q60 34 120 4 Q220 58 320 4 Q380 34 440 14 M0 38 H440 M120 2 V44 M320 2 V44 M30 23 V38 M60 25 V38 M90 18 V38 M150 17 V38 M185 27 V38 M220 31 V38 M255 27 V38 M290 17 V38 M350 18 V38 M380 25 V38 M410 23 V38"/>
     </svg>
@@ -25,10 +25,10 @@
   <p id="fatal" hidden>이 브라우저에 데이터를 저장할 수 없습니다. 시크릿 모드를 끄거나 다른 브라우저에서 여세요.</p>
 
   <nav aria-label="화면">
-    <button type="button" data-to="map">지도</button>
-    <button type="button" data-to="list">목록</button>
-    <button type="button" data-to="plan">일정</button>
-    <button type="button" data-to="settings">설정</button>
+    <button type="button" data-to="plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M17 3v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>일정</button>
+    <button type="button" data-to="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>지도</button>
+    <button type="button" data-to="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>목록</button>
+    <button type="button" data-to="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg>설정</button>
   </nav>
 
   <main>

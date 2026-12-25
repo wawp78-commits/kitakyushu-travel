@@ -26,11 +26,20 @@ export function dayEntries(items, date) {
       entries.push({ item, type: 'end', time: item.details.endTime });
     }
   }
+  // 시간을 정하지 않은 체크아웃은 하루를 시작하는 일이라 맨 앞에 둔다.
+  const leaving = (e) => e.item.kind === 'stay' && e.type === 'end' && !e.time;
   return entries.sort((a, b) => {
+    if (leaving(a) !== leaving(b)) return leaving(a) ? -1 : 1;
     if (a.time && b.time) return a.time.localeCompare(b.time);
     if (a.time || b.time) return a.time ? -1 : 1;
     return a.item.order - b.item.order;
   });
+}
+
+/** 지금(HH:MM) 이후에 갈 곳. 다녀온 곳과 시간 없는 체크아웃·도착은 건너뛴다. */
+export function nextEntry(entries, now) {
+  const open = entries.filter((e) => !e.item.done && (e.time || e.type === 'start'));
+  return open.find((e) => e.time && e.time >= now) ?? open.find((e) => !e.time) ?? null;
 }
 
 /** 그날 밤 묵는 숙소 */
@@ -67,4 +76,8 @@ export function moveUntimed(items, date, id, delta) {
 
 export function todayInJapan(now = new Date()) {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(now);
+}
+
+export function timeInJapan(now = new Date()) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
 }
