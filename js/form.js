@@ -51,8 +51,14 @@ export function openForm(source, onSave) {
     Object.entries(KINDS).map(([id, kind]) => h('label', { class: 'chip', 'data-kind': id },
       h('input', { type: 'radio', name: 'kind', value: id, checked: id === draft.kind, onchange: () => { draft.kind = id; dirty = true; renderFields(); } }), kind.label)));
 
+  // 확인 창을 막는 브라우저가 있어 화면 안에서 한 번 더 묻는다.
+  let warned = false;
   const close = () => {
-    if (dirty && !confirm('입력한 내용을 저장하지 않고 닫을까요?')) return;
+    if (dirty && !warned) {
+      warned = true;
+      errors.replaceChildren(h('p', {}, '입력한 내용이 저장되지 않았습니다. 그래도 닫으려면 닫기를 한 번 더 누르세요.'));
+      return;
+    }
     dialog.close();
   };
 
