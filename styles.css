@@ -124,6 +124,7 @@ input::placeholder, textarea::placeholder { color: #60747f; opacity: 1; }
 .stop .time { font-size: .875rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c, var(--soft)); }
 .stop small, .candidate small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .stop .detail { padding: 0 12px 4px; }
+.stop.now .plate { background: var(--paper); box-shadow: inset 4px 0 0 var(--sun); } .stop.now .time { color: var(--forest); }
 .shift { flex: none; } .shift button { width: 40px; height: 44px; border: 0; background: none; color: var(--soft); }
 .leg { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding-left: 46px; font-size: .875rem; color: var(--soft); }
 .leg a { color: var(--strait); font-weight: 600; padding: 10px 0; }

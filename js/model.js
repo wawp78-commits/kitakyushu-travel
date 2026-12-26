@@ -70,6 +70,7 @@ export function normalizeItem(raw) {
     cost: cost !== null && cost >= 0 ? cost : null,
     link: safeUrl(raw.link),
     done: raw.done === true,
+    doneEnd: raw.doneEnd === true,
     order: asNumber(raw.order) ?? 0,
     updatedAt: asNumber(raw.updatedAt) ?? 0,
     placeId: text(raw.placeId),

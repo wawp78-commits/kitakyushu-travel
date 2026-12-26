@@ -36,11 +36,30 @@ export function dayEntries(items, date) {
   });
 }
 
-/** 지금(HH:MM) 이후에 갈 곳. 다녀온 곳과 시간 없는 체크아웃·도착은 건너뛴다. */
-export function nextEntry(entries, now) {
-  const open = entries.filter((e) => !e.item.done && (e.time || e.type === 'start'));
-  return open.find((e) => e.time && e.time >= now) ?? open.find((e) => !e.time) ?? null;
+/** 일정 하나를 마쳤는지. 숙소는 체크인과 체크아웃을 따로 표시한다. */
+export const entryDone = ({ item, type }) => (item.kind === 'stay' && type === 'end' ? item.doneEnd : item.done);
+
+/** 목록과 지도에서 항목 전체를 마친 것으로 볼지. 숙소는 체크아웃까지 해야 마친 것이다. */
+export const itemDone = (item) => (item.kind === 'stay' && item.details.endDate ? item.done && item.doneEnd : item.done);
+
+/** 같은 날 도착 시간이 이미 지난 교통편 */
+const arrived = ({ item, type }, now) => item.kind === 'move' && type === 'start'
+  && (!item.details.endDate || item.details.endDate === item.date) && item.details.endTime && item.details.endTime <= now;
+
+/**
+ * 지금 볼 일정. 시작 시간이 지났어도 다녀옴을 누르지 않았으면 다음 일정 시간이 될 때까지 '지금' 일정으로 둔다.
+ * 진행 중인 일정이 없으면 다음에 갈 곳을 돌려준다. 다녀온 곳과 시간 없는 체크아웃·도착은 건너뛴다.
+ */
+export function focusEntry(entries, now) {
+  const open = entries.filter((e) => !entryDone(e) && (e.time || e.type === 'start'));
+  const started = open.filter((e) => e.time && e.time <= now).at(-1);
+  if (started && !arrived(started, now)) return { entry: started, current: true };
+  const next = open.find((e) => e.time && e.time > now) ?? open.find((e) => !e.time);
+  return next ? { entry: next, current: false } : null;
 }
+
+/** 지금(HH:MM) 이후에 갈 곳. 진행 중인 일정도 포함한다. */
+export const nextEntry = (entries, now) => focusEntry(entries, now)?.entry ?? null;
 
 /** 그날 밤 묵는 숙소 */
 export function stayFor(items, date) {
