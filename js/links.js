@@ -7,6 +7,12 @@ export function placeOf(item, side) {
   return { query: item.address || item.name, placeId: item.placeMissing ? '' : item.placeId };
 }
 
+/** 현지에서 보여줄 일본어 이름이나 주소. 일본어 글자가 없으면 넣지 않는다. */
+export function japaneseNames(item) {
+  const names = item.kind === 'move' ? [item.details.from, item.details.to] : [item.address || item.name];
+  return names.filter((name) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(name ?? ''));
+}
+
 export function searchUrl({ query, placeId }) {
   const params = new URLSearchParams({ api: '1', query });
   if (placeId) params.set('query_place_id', placeId);

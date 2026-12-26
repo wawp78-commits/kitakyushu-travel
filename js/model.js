@@ -71,6 +71,9 @@ export function normalizeItem(raw) {
     link: safeUrl(raw.link),
     done: raw.done === true,
     doneEnd: raw.doneEnd === true,
+    todo: text(raw.todo),
+    todoDone: raw.todoDone === true,
+    closed: Array.isArray(raw.closed) ? [0, 1, 2, 3, 4, 5, 6].filter((day) => raw.closed.includes(day)) : [],
     order: asNumber(raw.order) ?? 0,
     updatedAt: asNumber(raw.updatedAt) ?? 0,
     placeId: text(raw.placeId),
@@ -81,6 +84,9 @@ export function normalizeItem(raw) {
     details,
   };
 }
+
+/** 매주 쉬는 요일(0은 일요일)에 해당하는 날짜인지 */
+export const isClosedOn = (item, date) => isDate(date) && (item.closed ?? []).includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 
 export function validateItem(item) {
   const errors = [];

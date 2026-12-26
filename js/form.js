@@ -1,5 +1,5 @@
 import { KINDS, normalizeItem, safeUrl, validateItem } from './model.js';
-import { $, button, h } from './dom.js';
+import { $, WEEK, button, h } from './dom.js';
 
 const LABELS = {
   stay: { date: '체크인 날짜', time: '체크인 시간', endDate: '체크아웃 날짜', endTime: '체크아웃 시간' },
@@ -32,6 +32,13 @@ export function openForm(source, onSave) {
   const errors = h('div', { class: 'errors', role: 'alert' });
   const fields = h('div', { class: 'fields' });
 
+  const closedDays = () => h('fieldset', { class: 'chips wide' }, h('legend', {}, '매주 쉬는 요일'),
+    WEEK.map((label, day) => h('label', { class: 'chip' },
+      h('input', { type: 'checkbox', checked: (draft.closed ?? []).includes(day), onchange: (e) => {
+        draft.closed = (draft.closed ?? []).filter((d) => d !== day).concat(e.target.checked ? day : []);
+        dirty = true;
+      } }), label)));
+
   const renderFields = () => {
     const labels = LABELS[draft.kind] ?? {};
     fields.replaceChildren(
@@ -44,6 +51,8 @@ export function openForm(source, onSave) {
       field('주소 또는 지도 검색어', 'address', { wide: true, placeholder: draft.placeId ? '구글 장소와 연결됨' : '비워두면 이름으로 찾습니다' }),
       field('링크', 'link', { wide: true, inputmode: 'url', placeholder: '예약 페이지나 참고할 글' }),
       field('메모', 'memo', { rows: 3, wide: true }),
+      field('출발 전 할 일', 'todo', { wide: true, placeholder: '예약하기, 시간 확인하기 등' }),
+      ...(draft.kind === 'stay' || draft.kind === 'move' ? [] : [closedDays()]),
     );
   };
 
@@ -68,7 +77,8 @@ export function openForm(source, onSave) {
       event.preventDefault();
       const link = String(draft.link ?? '').trim();
       const cost = draft.cost === '' || draft.cost === null || draft.cost === undefined ? null : Number(draft.cost);
-      const item = normalizeItem({ ...draft, cost, updatedAt: Date.now(), order: draft.order ?? Date.now() });
+      const todoDone = draft.todoDone && String(draft.todo ?? '').trim() === source.todo;
+      const item = normalizeItem({ ...draft, todoDone, cost, updatedAt: Date.now(), order: draft.order ?? Date.now() });
       const problems = !item ? ['이름을 입력하세요.'] : validateItem(item);
       if (link && !safeUrl(link)) problems.push('링크는 http 또는 https로 시작하는 주소만 쓸 수 있습니다.');
       errors.replaceChildren(...problems.map((p) => h('p', {}, p)));

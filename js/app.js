@@ -1,11 +1,11 @@
-import { KINDS, markOf, validateItem } from './model.js';
+import { KINDS, isClosedOn, markOf, validateItem } from './model.js';
 import { dayEntries, departStay, entryDone, focusEntry, itemDone, moveUntimed, planDates, stayFor, timeInJapan, todayInJapan } from './schedule.js';
-import { directionsUrl, placeOf, searchUrl, telUrl, webUrl } from './links.js';
+import { directionsUrl, japaneseNames, placeOf, searchUrl, telUrl, webUrl } from './links.js';
 import { coordState, dropExpired } from './coords.js';
 import { makeBackup, mergeItems, parseBackup } from './backup.js';
 import { openStore } from './store.js';
 import { createMap, createSearch, explainGoogleError, fetchLiveInfo, fetchLocation, isMissingPlace, loadGoogle } from './google.js';
-import { $, button, dayLabel, h, linkOut, toast, yen } from './dom.js';
+import { $, button, dayLabel, h, linkOut, toast, weekdays, yen } from './dom.js';
 import { openForm } from './form.js';
 
 const wide = matchMedia('(min-width: 900px)');
@@ -100,6 +100,22 @@ function liveInfo(item) {
     h('p', { class: 'source', translate: 'no' }, 'Google Maps'));
 }
 
+/** 택시 기사나 역무원에게 보여줄 큰 글씨 화면 */
+function showJapanese(names) {
+  const dialog = $('#show');
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(names.join(' → ')); toast('복사했습니다.'); } catch { toast('복사하지 못했습니다. 글자를 길게 눌러 복사하세요.'); }
+    dialog.close();
+  };
+  dialog.replaceChildren(
+    h('div', { class: 'poster', lang: 'ja' },
+      names.length > 1 ? h('p', { class: 'big' }, names[0], h('span', { class: 'down', 'aria-label': 'から' }, '↓'), names[1]) : h('p', { class: 'big' }, names[0]),
+      h('p', { class: 'ask' }, 'ここへ行きたいです。')),
+    h('p', { class: 'hint' }, '"여기에 가고 싶습니다."라는 뜻입니다.'),
+    h('div', { class: 'actions' }, button('닫기', () => dialog.close(), 'btn main'), button('복사', copy, 'btn')));
+  dialog.showModal();
+}
+
 function detail(item) {
   const d = item.details;
   const rows = [
@@ -112,9 +128,12 @@ function detail(item) {
     ['비용', item.cost !== null && yen(item.cost)],
     ['주소', item.address],
     ['메모', item.memo],
+    ['쉬는 날', item.closed?.length && `매주 ${weekdays(item.closed)}`],
+    ['할 일', item.todo && `${item.todo}${item.todoDone ? ' (완료)' : ''}`],
   ].filter(([, value]) => value);
   const target = placeOf(item, item.kind === 'move' ? 'start' : 'end');
   const stay = departStay(state.items, item);
+  const names = japaneseNames(item);
   const linkable = map && (!item.placeId || item.placeMissing);
 
   return h('div', { class: 'detail' },
@@ -124,6 +143,7 @@ function detail(item) {
       linkOut('대중교통 길찾기', directionsUrl(null, target, 'transit'), 'btn main'),
       linkOut('도보 길찾기', directionsUrl(null, target, 'walking'))),
     h('div', { class: 'quiet' },
+      names.length > 0 && button('일본어로 크게 보기', () => showJapanese(names)),
       stay && linkOut('숙소에서 길찾기', directionsUrl(placeOf(stay, 'end'), target, 'transit'), ''),
       linkOut('구글 지도에서 보기', searchUrl(target), ''),
       item.link && linkOut('저장한 링크 열기', item.link, '')),
@@ -273,7 +293,8 @@ function stop(entry, date, current = false) {
       h('div', { class: 'head' },
         h('button', { type: 'button', class: 'text', 'data-key': `stop-${item.id}-${type}`, 'aria-expanded': String(open), onclick: () => select(item.id) },
           h('span', { class: 'time' }, [current && '지금', time || '시간 미정', verb[type === 'end' ? 1 : 0], done && doneLabel(entry)].filter(Boolean).join(' ')),
-          h('strong', {}, item.name), note && !open && h('small', {}, note)),
+          h('strong', {}, item.name), type === 'start' && isClosedOn(item, date) && h('span', { class: 'closed' }, `${weekdays([new Date(`${date}T00:00:00Z`).getUTCDay()])}은 쉬는 날`),
+          note && !open && h('small', {}, note)),
         untimed && h('span', { class: 'shift' },
           h('button', { type: 'button', 'data-key': `up-${item.id}`, 'aria-label': `${item.name} 위로 옮기기`, onclick: () => shift(-1) }, '▲'),
           h('button', { type: 'button', 'data-key': `down-${item.id}`, 'aria-label': `${item.name} 아래로 옮기기`, onclick: () => shift(1) }, '▼'))),
@@ -302,7 +323,8 @@ function sign(dates, entries, today, focus) {
     return h('section', { class: 'sign', 'aria-label': '다음 일정' }, mascot(),
       h('p', { class: 'when' }, `${focus.current ? '지금 일정' : '다음 일정'} ${next.time || '시간 미정'}`),
       h('h2', {}, stopName(next)),
-      place.query !== next.item.name && h('p', { class: 'sub' }, place.query),
+      japaneseNames(next.item).length > 0 ? h('p', { class: 'sub quiet' }, button(place.query, () => showJapanese(japaneseNames(next.item))))
+        : place.query !== next.item.name && h('p', { class: 'sub' }, place.query),
       h('div', { class: 'band' }, side(entries[at - 1], '이전'), side(entries[at + 1], '그다음')),
       h('div', { class: 'actions' },
         linkOut('대중교통 길찾기', directionsUrl(null, place, 'transit'), 'btn main'),
@@ -328,7 +350,7 @@ async function assignDate(item, date) {
   const patched = { ...item, date };
   const [problem] = validateItem(patched);
   if (problem) { toast(problem); render(); return; }
-  if (await update(item, { date })) toast(`${dayLabel(date)} 일정에 넣었습니다.`, { label: '실행 취소', run: () => update(patched, { date: '' }) });
+  if (await update(item, { date })) toast(isClosedOn(item, date) ? `'${item.name}'의 쉬는 날입니다. ${dayLabel(date)}에 넣었으니 확인하세요.` : `${dayLabel(date)} 일정에 넣었습니다.`, { label: '실행 취소', run: () => update(patched, { date: '' }) });
 }
 
 function undatedView(undated, dates) {
@@ -343,24 +365,48 @@ function undatedView(undated, dates) {
               badge(item), h('span', { class: 'text' }, h('strong', {}, item.name), item.memo && !open && h('small', {}, item.memo))),
             h('select', { 'aria-label': `${item.name} 날짜 정하기`, onchange: (e) => { if (e.target.value === 'other') { render(); edit(item); } else assignDate(item, e.target.value); } },
               h('option', { value: '', selected: true, disabled: true }, '날짜'),
-              dates.map((d) => h('option', { value: d }, dayLabel(d))), h('option', { value: 'other' }, '다른 날'))),
+              dates.map((d) => h('option', { value: d }, `${dayLabel(d)}${isClosedOn(item, d) ? ' 쉬는 날' : ''}`)), h('option', { value: 'other' }, '다른 날'))),
           open && detail(item));
       }))) : null;
   }).filter(Boolean);
+}
+
+const todoItems = () => state.items.filter((i) => i.todo)
+  .sort((a, b) => a.todoDone - b.todoDone || (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
+
+function todoBar(todos) {
+  const left = todos.filter((i) => !i.todoDone).length;
+  return h('button', { type: 'button', class: 'todo-bar', 'data-key': 'todo', 'aria-pressed': String(state.day === 'todo'), onclick: () => showDay('todo') },
+    h('strong', {}, '출발 전 할 일'), h('span', {}, left ? `${left}개 남음` : '모두 마침'));
+}
+
+function todoView(todos) {
+  return h('ul', { class: 'items todos' }, todos.map((item) => {
+    const open = item.id === state.selectedId;
+    return h('li', { class: item.todoDone ? 'done' : '', 'data-id': item.id },
+      h('div', { class: 'todo' },
+        h('label', {}, h('input', { type: 'checkbox', checked: item.todoDone, 'data-key': `todo-${item.id}`, 'aria-label': `${item.todo} 완료`, onchange: (e) => update(item, { todoDone: e.target.checked }) })),
+        h('button', { type: 'button', class: 'row', 'data-key': `todo-open-${item.id}`, 'aria-expanded': String(open), onclick: () => select(item.id) },
+          h('span', { class: 'text' }, h('strong', {}, item.todo), h('small', {}, [item.name, item.date && dayLabel(item.date)].filter(Boolean).join(', '))))),
+      open && detail(item));
+  }));
 }
 
 function renderPlan() {
   const today = todayInJapan();
   const dates = planDates(state.items, state.trip);
   const undated = state.items.filter((i) => !i.date);
-  if (!dates.includes(state.day) && !(state.day === 'none' && undated.length)) {
+  const todos = todoItems();
+  if (!dates.includes(state.day) && !(state.day === 'none' && undated.length) && !(state.day === 'todo' && todos.length)) {
     state.day = dates.includes(today) ? today : dates[0] ?? (undated.length ? 'none' : '');
   }
   const plan = $('#plan');
   const scrolled = plan.querySelector('.strip')?.scrollLeft ?? 0;
   const noDates = !dates.length && h('div', { class: 'empty' }, mascot(), h('p', {}, '여행 날짜를 정하면 날짜별 일정이 나타납니다.'), button('여행 날짜 정하기', () => { setTab('settings'); $('#trip-start').focus(); }, 'btn main'));
   let body = [];
-  if (state.day === 'none') {
+  if (state.day === 'todo') {
+    body = [todoView(todos)];
+  } else if (state.day === 'none') {
     body = [h('p', { class: 'lead' }, '가고 싶지만 날짜를 못 정한 곳입니다. 날짜를 고르면 그날 일정에 들어갑니다.'), ...undatedView(undated, dates)];
   } else if (state.day) {
     const entries = dayEntries(state.items, state.day);
@@ -375,7 +421,7 @@ function renderPlan() {
         : h('p', { class: 'lead' }, '아직 일정이 없습니다.'),
       button(`${dayLabel(state.day)}에 추가`, () => edit({ date: state.day }), 'btn add-day')];
   }
-  plan.replaceChildren(...[dates.length ? dayStrip(dates, undated, today) : null, noDates, ...body].filter(Boolean));
+  plan.replaceChildren(...[dates.length ? dayStrip(dates, undated, today) : null, todos.length ? todoBar(todos) : null, noDates, ...body].filter(Boolean));
   const strip = plan.querySelector('.strip');
   const active = strip?.querySelector('[aria-pressed=true]');
   if (strip) strip.scrollLeft = scrolled;
@@ -672,7 +718,7 @@ async function start() {
 
   document.querySelectorAll('nav [data-to]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.to)));
   $('#side').addEventListener('click', () => showSide(document.body.dataset.side === 'hidden'));
-  $('#add').addEventListener('click', () => edit(state.tab === 'plan' && state.day && state.day !== 'none' ? { date: state.day } : {}));
+  $('#add').addEventListener('click', () => edit(state.tab === 'plan' && /^\d/.test(state.day) ? { date: state.day } : {}));
   $('#query').addEventListener('input', (e) => { state.query = e.target.value; renderList(); });
   $('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(suggest, 350); });
   $('#search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { searchCount += 1; $('#suggestions').hidden = true; } });

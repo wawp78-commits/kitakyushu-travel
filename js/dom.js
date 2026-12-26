@@ -18,12 +18,14 @@ export const button = (label, onclick, cls = '') => h('button', { type: 'button'
 
 export const linkOut = (label, href, cls = 'btn') => h('a', { href, class: cls, target: '_blank', rel: 'noopener noreferrer' }, label);
 
-const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+export const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
 export function dayLabel(date) {
   const day = new Date(`${date}T00:00:00Z`);
   return `${day.getUTCMonth() + 1}월 ${day.getUTCDate()}일 (${WEEK[day.getUTCDay()]})`;
 }
+
+export const weekdays = (days) => days.map((day) => `${WEEK[day]}요일`).join(', ');
 
 export const yen = (cost) => `${cost.toLocaleString('ko-KR')}엔`;
 
