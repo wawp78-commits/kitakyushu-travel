@@ -1,8 +1,8 @@
-import { KINDS, isClosedOn, markOf, validateItem } from './model.js';
-import { dayEntries, departStay, entryDone, focusEntry, itemDone, moveUntimed, planDates, stayFor, timeInJapan, todayInJapan } from './schedule.js';
+import { KINDS, isClosedOn, markOf, normalizePacking, validateItem } from './model.js';
+import { dayEntries, departStay, entryDone, focusEntry, itemDone, moveUntimed, minutes, nextDeadline, planDates, stayFor, timeInJapan, todayInJapan } from './schedule.js';
 import { directionsUrl, japaneseNames, placeOf, searchUrl, telUrl, webUrl } from './links.js';
 import { coordState, dropExpired } from './coords.js';
-import { makeBackup, mergeItems, parseBackup } from './backup.js';
+import { makeBackup, mergeItems, mergePacking, parseBackup } from './backup.js';
 import { openStore } from './store.js';
 import { createMap, createSearch, explainGoogleError, fetchLiveInfo, fetchLocation, isMissingPlace, loadGoogle } from './google.js';
 import { $, button, dayLabel, h, linkOut, toast, weekdays, yen } from './dom.js';
@@ -12,11 +12,11 @@ const wide = matchMedia('(min-width: 900px)');
 const otherTabs = 'BroadcastChannel' in window ? new BroadcastChannel('kitakyushu-travel') : null;
 
 const state = {
-  items: [], trip: { start: '', end: '' }, apiKey: '', mapId: '',
+  items: [], packing: [], draftPacking: '', trip: { start: '', end: '' }, apiKey: '', mapId: '',
   tab: 'map', kind: 'all', date: 'all', query: '', selectedId: null,
-  day: '', cardOpen: false, linkTo: null, live: new Map(),
+  day: '', passedOpen: false, cardOpen: false, linkTo: null, live: new Map(),
 };
-let store, map, search, starting = false;
+let store, map, search, starting = false, fittedDay = null;
 
 // ---------- 저장 ----------
 
@@ -53,6 +53,7 @@ async function removeItem(item) {
 // ---------- 항목 카드 ----------
 
 const badge = (item) => h('span', { class: 'badge', 'data-kind': item.kind, 'aria-hidden': 'true' }, markOf(item));
+const timeCell = (time) => h('span', { class: `time ${time ? '' : 'unset'}` }, time || '미정');
 const mascot = () => h('img', { class: 'mascot', src: 'mascot.svg', alt: '', width: 60, height: 56 });
 
 function whenText(item) {
@@ -128,6 +129,8 @@ function detail(item) {
     ['비용', item.cost !== null && yen(item.cost)],
     ['주소', item.address],
     ['메모', item.memo],
+    ['마감 시각', item.deadline && deadlineText(item)],
+    ['결제', item.cashOnly && '현금만'],
     ['쉬는 날', item.closed?.length && `매주 ${weekdays(item.closed)}`],
     ['할 일', item.todo && `${item.todo}${item.todoDone ? ' (완료)' : ''}`],
   ].filter(([, value]) => value);
@@ -174,6 +177,13 @@ function renderFilters() {
   if (!['all', 'none'].includes(state.date) && !dates.includes(state.date)) state.date = 'all';
   for (const box of document.querySelectorAll('[data-filters]')) {
     const chip = (id, label) => h('button', { type: 'button', class: 'chip', 'data-kind': id, 'aria-pressed': String(state.kind === id), onclick: () => { state.kind = id; render(); } }, label);
+    if (box.closest('#pane-map')) {
+      const day = (id, small, big, label) => h('button', { type: 'button', 'data-key': `map-${id}`, 'aria-pressed': String(state.date === id), 'aria-label': label, onclick: () => { state.date = id; state.selectedId = null; render(); } }, h('small', {}, small), h('strong', {}, big));
+      box.replaceChildren(
+        h('div', { class: 'strip', role: 'group', 'aria-label': '날짜로 거르기' }, day('all', '모두', String(state.items.length), '모든 날짜'), dates.map((d) => day(d, d === todayInJapan() ? '오늘' : dayLabel(d).slice(-2, -1), String(Number(d.slice(8))), dayLabel(d))), day('none', '못 정함', String(state.items.filter((i) => !i.date).length), '날짜 미정')),
+        h('div', { class: 'chips' }, chip('all', '전체'), Object.entries(KINDS).map(([id, k]) => chip(id, k.label))));
+      continue;
+    }
     box.replaceChildren(
       h('select', { 'aria-label': '날짜로 거르기', onchange: (e) => { state.date = e.target.value; render(); } },
         [['all', '모든 날짜'], ['none', '날짜 미정'], ...dates.map((d) => [d, dayLabel(d)])]
@@ -214,9 +224,9 @@ function renderList() {
         const { endDate, endTime } = item.details;
         return h('li', { class: itemDone(item) ? 'done' : '', 'data-id': item.id },
           h('button', { type: 'button', class: 'row', 'data-key': `row-${item.id}`, 'aria-expanded': String(open), onclick: () => select(item.id) },
-            badge(item),
+            date && timeCell(item.time), badge(item),
             h('span', { class: 'text' }, h('strong', {}, item.name),
-              h('small', {}, [KINDS[item.kind].label, endDate || endTime ? whenText(item) : item.time, progressText(item)].filter(Boolean).join(', ')))),
+              h('small', {}, [progressText(item), endDate || endTime ? whenText(item) : item.memo || KINDS[item.kind].label].filter(Boolean).join(', ')))),
           open && detail(item));
       })))));
 }
@@ -235,20 +245,16 @@ function progressText(item) {
   return item.kind === 'stay' && item.done ? '체크인함' : '';
 }
 
-/** 화면을 다시 그려야 하는 때를 알기 위한 값: 오늘 날짜와 다음 일정 */
+const deadlineText = (item) => `${item.deadline}까지${item.deadlineNote ? `, ${item.deadlineNote}` : ''}`;
+const duration = (left) => [left >= 60 && `${Math.floor(left / 60)}시간`, (left % 60 || !left) && `${left % 60}분`].filter(Boolean).join(' ');
+
+/** 화면을 다시 그려야 하는 때를 알기 위한 값: 오늘 날짜, 다음 일정, 마감까지 남은 시간 */
 function clockKey() {
   const today = todayInJapan();
+  const limit = state.tab === 'plan' && state.day === today ? nextDeadline(dayEntries(state.items, today), timeInJapan()) : null;
   const focus = focusEntry(dayEntries(state.items, today), timeInJapan());
-  return `${today} ${focus?.entry.item.id} ${focus?.entry.type} ${focus?.current}`;
-}
-
-function leg(from, to) {
-  if (from.item.kind === 'move' && from.type === 'start' && from.item.details.endDate > from.item.date) return null;
-  const origin = placeOf(from.item, 'end');
-  const target = entryPlace(to);
-  if (origin.query === target.query && origin.placeId === target.placeId) return null;
-  const go = (label, mode) => h('a', { href: directionsUrl(origin, target, mode), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${to.item.name}까지 ${label} 길찾기` }, label);
-  return h('li', { class: 'leg' }, h('span', { 'aria-hidden': 'true' }, '길찾기'), go('도보', 'walking'), go('대중교통', 'transit'));
+  const time = state.tab === 'plan' && state.day === today && focus ? timeInJapan() : '';
+  return `${today} ${focus?.entry.item.id} ${focus?.entry.type} ${focus?.current} ${limit?.left} ${time}`;
 }
 
 function openInList(id) {
@@ -272,33 +278,9 @@ function openBeside(item) {
 function showDay(day, clear = true) {
   state.day = day;
   if (clear) state.selectedId = null;
+  state.passedOpen = false;
   render();
   $('#pane-plan').scrollTop = 0;
-}
-
-function stop(entry, date, current = false) {
-  const { item, type, time } = entry;
-  const done = entryDone(entry);
-  const verb = item.kind === 'stay' ? ['체크인', '체크아웃'] : item.kind === 'move' ? ['출발', '도착'] : ['', ''];
-  const note = item.kind === 'move' && type === 'start' && (item.details.from || item.details.to)
-    ? `${item.details.from || '미정'}에서 ${item.details.to || '미정'}까지` : item.memo;
-  const untimed = type === 'start' && !time;
-  const open = item.id === state.selectedId;
-  const shift = (delta) => attempt(async () => {
-    const moved = moveUntimed(state.items, date, item.id, delta);
-    if (moved.length) await change(() => store.putMany(moved));
-  });
-  return h('li', { class: `stop ${item.kind === 'move' ? 'ride' : 'visit'} ${done ? 'done' : ''} ${open ? 'open' : ''} ${current ? 'now' : ''}`, 'data-id': item.id }, badge(item),
-    h('div', { class: 'plate' },
-      h('div', { class: 'head' },
-        h('button', { type: 'button', class: 'text', 'data-key': `stop-${item.id}-${type}`, 'aria-expanded': String(open), onclick: () => select(item.id) },
-          h('span', { class: 'time' }, [current && '지금', time || '시간 미정', verb[type === 'end' ? 1 : 0], done && doneLabel(entry)].filter(Boolean).join(' ')),
-          h('strong', {}, item.name), type === 'start' && isClosedOn(item, date) && h('span', { class: 'closed' }, `${weekdays([new Date(`${date}T00:00:00Z`).getUTCDay()])}은 쉬는 날`),
-          note && !open && h('small', {}, note)),
-        untimed && h('span', { class: 'shift' },
-          h('button', { type: 'button', 'data-key': `up-${item.id}`, 'aria-label': `${item.name} 위로 옮기기`, onclick: () => shift(-1) }, '▲'),
-          h('button', { type: 'button', 'data-key': `down-${item.id}`, 'aria-label': `${item.name} 아래로 옮기기`, onclick: () => shift(1) }, '▼'))),
-      open && detail(item)));
 }
 
 function dayStrip(dates, undated, today) {
@@ -309,41 +291,83 @@ function dayStrip(dates, undated, today) {
     undated.length ? tab('none', '못 정함', String(undated.length), `날짜를 못 정한 곳 ${undated.length}개`) : null);
 }
 
-/** 역 이름판. 오늘은 지금 하는 일정이나 다음 일정을, 다른 날은 날짜와 앞뒤 날을 보여준다. */
-function sign(dates, entries, today, focus) {
+/** 앞 일정에서 이 일정까지 가는 길 */
+function goLink(from, to) {
+  const origin = from && !(from.item.kind === 'move' && from.item.details.endDate > from.item.date) ? placeOf(from.item, 'end') : null;
+  const target = entryPlace(to);
+  if (origin && origin.query === target.query && origin.placeId === target.placeId) return null;
+  return h('a', { class: 'go', href: directionsUrl(origin, target, 'transit'), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `${to.item.name}까지 대중교통 길찾기` }, '길찾기');
+}
+
+function stop(entry, before, date, focus) {
+  const { item, type, time } = entry;
+  const open = item.id === state.selectedId;
+  const done = entryDone(entry);
+  const verb = item.kind === 'stay' ? ['체크인', '체크아웃'][+(type === 'end')] : '';
+  const note = item.kind === 'move' && type === 'start' && (item.details.from || item.details.to) ? `${item.details.from || '미정'}에서 ${item.details.to || '미정'}까지` : item.memo;
+  const now = focus?.entry === entry;
+  const shift = (delta) => attempt(async () => { const moved = moveUntimed(state.items, date, item.id, delta); if (moved.length) await change(() => store.putMany(moved)); });
+  return h('li', { class: `stop ${done ? 'done' : ''} ${open ? 'open' : ''} ${now ? 'now' : ''}`, 'data-id': item.id },
+    h('div', { class: 'stop-row' },
+      h('button', { type: 'button', class: 'stop-main', 'data-key': `stop-${item.id}-${type}`, 'aria-expanded': String(open), onclick: () => select(item.id) },
+        timeCell(time), badge(item),
+        h('span', { class: 'text' }, h('strong', {}, item.name),
+          (now || done || verb) && h('span', { class: 'stop-state' }, [now && (focus.current ? '지금' : '다음'), verb, done && doneLabel(entry)].filter(Boolean).join(' ')),
+          type === 'start' && isClosedOn(item, date) && h('span', { class: 'tag closed' }, '쉬는 날'),
+          type === 'start' && item.deadline && h('span', { class: 'tag deadline' }, deadlineText(item)),
+          type === 'start' && item.cashOnly && h('span', { class: 'tag cash' }, '현금만'),
+          note && !open && h('small', {}, note))),
+      goLink(before, entry)),
+    open && !time && type === 'start' && h('div', { class: 'quiet stop-move' }, button('위로 옮기기', () => shift(-1)), button('아래로 옮기기', () => shift(1))),
+    open && detail(item));
+}
+
+/** 오늘은 지금 하는 일정이나 다음 일정을, 다른 날은 그날 요약을 보여준다. */
+function hero(dates, entries, today, focus) {
   const date = state.day;
-  const next = focus?.entry ?? null;
+  const next = focus?.entry;
   const stay = stayFor(state.items, date);
   const cost = entries.reduce((sum, e) => sum + (e.type === 'start' ? e.item.cost ?? 0 : 0), 0);
-  const facts = [stay && `숙박 ${stay.name}`, cost && `비용 ${yen(cost)}`].filter(Boolean).join(', ');
+  const cash = entries.filter((e) => e.type === 'start' && e.item.cashOnly).length;
+  const limit = date === today ? nextDeadline(entries, timeInJapan()) : null;
+  const alarm = limit && limit.left <= 180 && h('p', { class: `alarm ${limit.left <= 60 ? 'soon' : ''}` }, h('strong', {}, `${duration(limit.left)} 남음`), h('span', {}, `${limit.item.name}: ${deadlineText(limit.item)}`));
   if (next) {
     const at = entries.indexOf(next);
     const place = entryPlace(next);
-    const side = (entry, label) => h('span', {}, entry && h('small', {}, label), entry && entry.item.name);
-    return h('section', { class: 'sign', 'aria-label': '다음 일정' }, mascot(),
-      h('p', { class: 'when' }, `${focus.current ? '지금 일정' : '다음 일정'} ${next.time || '시간 미정'}`),
+    const goal = focus.current ? entries.slice(at + 1).find((e) => e.time) : next;
+    const left = goal?.time ? minutes(goal.time) - minutes(timeInJapan()) : null;
+    const names = japaneseNames(next.item);
+    return h('section', { class: 'hero', 'aria-label': '다음 일정' }, mascot(),
+      h('p', { class: 'hero-k' }, `${focus.current ? '지금 일정' : '다음 일정'} ${next.time || '시간 미정'}`),
       h('h2', {}, stopName(next)),
-      japaneseNames(next.item).length > 0 ? h('p', { class: 'sub quiet' }, button(place.query, () => showJapanese(japaneseNames(next.item))))
-        : place.query !== next.item.name && h('p', { class: 'sub' }, place.query),
-      h('div', { class: 'band' }, side(entries[at - 1], '이전'), side(entries[at + 1], '그다음')),
-      h('div', { class: 'actions' },
-        linkOut('대중교통 길찾기', directionsUrl(null, place, 'transit'), 'btn main'),
-        linkOut('도보', directionsUrl(null, place, 'walking')),
-        (next.type === 'start' || next.item.kind === 'stay') && button(markLabel(next), () => markEntry(next), 'btn')),
-      facts && h('p', { class: 'facts' }, facts));
+      names.length ? button(place.query, () => showJapanese(names), 'hero-ja') : null,
+      left > 0 && h('p', { class: 'hero-left' }, h('strong', {}, `${duration(left)} 뒤`), h('span', {}, focus.current ? `${goal.time} ${stopName(goal)}` : '시작합니다')),
+      alarm,
+      h('div', { class: 'dots', role: 'img', 'aria-label': `오늘 일정 ${entries.length}개 중 ${at + 1}번째` }, entries.map((e, i) => h('i', { class: i < at ? 'past' : i === at ? 'here' : '' }))),
+      h('div', { class: 'actions' }, linkOut('대중교통 길찾기', directionsUrl(null, place, 'transit'), 'btn main'), linkOut('도보', directionsUrl(null, place, 'walking')),
+        (next.type === 'start' || next.item.kind === 'stay') && button(markLabel(next), () => markEntry(next), 'btn')));
   }
-  const at = dates.indexOf(date);
-  const jump = (day, label) => (day ? h('button', { type: 'button', 'data-key': label, onclick: () => showDay(day) }, h('small', {}, label), dayLabel(day)) : h('span', {}));
-  // 오늘 일정을 마치면 그날 밤 묵을 숙소로 가는 길을 바로 연다.
+  const timed = entries.filter((e) => e.time);
+  const stat = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
   const home = date === today && stay && placeOf(stay, 'end');
-  return h('section', { class: 'sign', 'aria-label': dayLabel(date) }, mascot(),
-    h('p', { class: 'when' }, date === today ? (entries.length ? '오늘 일정을 마쳤습니다' : '오늘') : `${at + 1}일째`),
-    h('h2', {}, dayLabel(date)),
-    facts && h('p', { class: 'sub' }, facts),
-    home && h('div', { class: 'actions' },
-      linkOut('숙소로 대중교통 길찾기', directionsUrl(null, home, 'transit'), 'btn main'),
-      linkOut('숙소로 도보', directionsUrl(null, home, 'walking'))),
-    h('div', { class: 'band' }, jump(dates[at - 1], '전날'), jump(dates[at + 1], '다음 날')));
+  return h('section', { class: 'hero', 'aria-label': dayLabel(date) }, mascot(),
+    h('p', { class: 'hero-k' }, `${dayLabel(date)}, ${dates.indexOf(date) + 1}일째`),
+    h('h2', {}, date === today && entries.length ? '오늘 일정을 마쳤습니다' : timed.length ? `${timed[0].time}에 시작` : '시간을 정하지 않은 날'),
+    entries.length > 0 && h('p', { class: 'hero-s' }, `일정 ${entries.length}개${timed.length > 1 ? `, 마지막은 ${timed.at(-1).time}` : ''}`),
+    home ? h('div', { class: 'actions' }, linkOut('숙소로 대중교통 길찾기', directionsUrl(null, home, 'transit'), 'btn main'), linkOut('도보', directionsUrl(null, home, 'walking')))
+      : h('dl', { class: 'stats' }, cost ? stat('비용', yen(cost)) : null, cash ? stat('현금만', `${cash}곳`) : null, stay && stat('숙박', stay.name)));
+}
+
+/** 하루 일정. 오늘 이미 지나온 일정은 접어 둔다. */
+function dayView(dates, entries, today, focus) {
+  const over = !focus && state.day === today;
+  const at = focus ? entries.indexOf(focus.entry) : over ? entries.length : 0;
+  const rows = entries.map((e, i) => stop(e, entries[i - 1], state.day, focus));
+  return [hero(dates, entries, today, focus),
+    entries.length ? h('div', { class: 'day' },
+      at > 0 && h('details', { class: 'passed', open: state.passedOpen || entries.slice(0, at).some((e) => e.item.id === state.selectedId), ontoggle: (e) => { state.passedOpen = e.target.open; } }, h('summary', {}, `${over ? '오늘' : '앞'} 일정 ${at}개`), h('ol', {}, rows.slice(0, at))),
+      h('ol', {}, rows.slice(at))) : h('p', { class: 'lead' }, '아직 일정이 없습니다.'),
+    button(`${dayLabel(state.day)}에 추가`, () => edit({ date: state.day }), 'btn add-day')];
 }
 
 async function assignDate(item, date) {
@@ -362,7 +386,7 @@ function undatedView(undated, dates) {
         return h('li', { 'data-id': item.id },
           h('div', { class: 'candidate' },
             h('button', { type: 'button', class: 'row', 'data-key': `pick-${item.id}`, 'aria-expanded': String(open), onclick: () => select(item.id) },
-              badge(item), h('span', { class: 'text' }, h('strong', {}, item.name), item.memo && !open && h('small', {}, item.memo))),
+              badge(item), h('span', { class: 'text' }, h('strong', {}, item.name), item.memo && !open && h('small', {}, item.memo), item.cashOnly && h('span', { class: 'tag cash' }, '현금만'))),
             h('select', { 'aria-label': `${item.name} 날짜 정하기`, onchange: (e) => { if (e.target.value === 'other') { render(); edit(item); } else assignDate(item, e.target.value); } },
               h('option', { value: '', selected: true, disabled: true }, '날짜'),
               dates.map((d) => h('option', { value: d }, `${dayLabel(d)}${isClosedOn(item, d) ? ' 쉬는 날' : ''}`)), h('option', { value: 'other' }, '다른 날'))),
@@ -375,9 +399,38 @@ const todoItems = () => state.items.filter((i) => i.todo)
   .sort((a, b) => a.todoDone - b.todoDone || (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'));
 
 function todoBar(todos) {
-  const left = todos.filter((i) => !i.todoDone).length;
+  const left = todos.filter((i) => !i.todoDone).length + state.packing.filter((p) => !p.done).length;
   return h('button', { type: 'button', class: 'todo-bar', 'data-key': 'todo', 'aria-pressed': String(state.day === 'todo'), onclick: () => showDay('todo') },
-    h('strong', {}, '출발 전 할 일'), h('span', {}, left ? `${left}개 남음` : '모두 마침'));
+    h('strong', {}, '출발 전 준비'), h('span', {}, left ? `${left}개 남음` : todos.length + state.packing.length ? '모두 마침' : '준비물 적기'));
+}
+
+const savePacking = (packing) => attempt(async () => {
+  await store.setSetting('packing', packing);
+  state.packing = packing;
+  otherTabs?.postMessage('changed');
+  render();
+});
+
+function packingView() {
+  const add = async (event) => {
+    event.preventDefault();
+    const text = state.draftPacking.trim();
+    if (!text) return;
+    if (await savePacking([...state.packing, ...normalizePacking([{ text }])])) { state.draftPacking = ''; render(); $('#packing-new').focus(); }
+  };
+  const remove = async (entry) => {
+    const before = state.packing;
+    if (await savePacking(before.filter((p) => p.id !== entry.id))) toast(`'${entry.text}' 준비물을 지웠습니다.`, { label: '실행 취소', run: () => savePacking(before) });
+  };
+  return h('ul', { class: 'items todos' }, state.packing.map((entry) => h('li', { class: entry.done ? 'done' : '' },
+    h('div', { class: 'todo' },
+      h('label', { class: 'whole' },
+        h('input', { type: 'checkbox', checked: entry.done, 'data-key': `pack-${entry.id}`, onchange: (e) => savePacking(state.packing.map((p) => (p.id === entry.id ? { ...p, done: e.target.checked } : p))) }),
+        h('strong', {}, entry.text)),
+      h('button', { type: 'button', class: 'remove', 'aria-label': `${entry.text} 지우기`, onclick: () => remove(entry) }, '×')))),
+  h('li', {}, h('form', { class: 'pack-form', onsubmit: add },
+    h('input', { id: 'packing-new', 'data-key': 'pack-new', placeholder: '준비물 추가', 'aria-label': '준비물 추가', autocomplete: 'off', value: state.draftPacking, oninput: (e) => { state.draftPacking = e.target.value; } }),
+    h('button', { class: 'btn' }, '추가'))));
 }
 
 function todoView(todos) {
@@ -392,12 +445,17 @@ function todoView(todos) {
   }));
 }
 
+/** 날짜 줄은 위에 붙어 있으므로 뒤의 사진을 제목 쪽 사진과 이어지게 맞춘다. */
+function alignPhoto() {
+  if (state.tab === 'plan') document.documentElement.style.setProperty('--strip-top', `${$('#pane-plan').getBoundingClientRect().top}px`);
+}
+
 function renderPlan() {
   const today = todayInJapan();
   const dates = planDates(state.items, state.trip);
   const undated = state.items.filter((i) => !i.date);
   const todos = todoItems();
-  if (!dates.includes(state.day) && !(state.day === 'none' && undated.length) && !(state.day === 'todo' && todos.length)) {
+  if (!dates.includes(state.day) && !(state.day === 'none' && undated.length) && state.day !== 'todo') {
     state.day = dates.includes(today) ? today : dates[0] ?? (undated.length ? 'none' : '');
   }
   const plan = $('#plan');
@@ -405,39 +463,46 @@ function renderPlan() {
   const noDates = !dates.length && h('div', { class: 'empty' }, mascot(), h('p', {}, '여행 날짜를 정하면 날짜별 일정이 나타납니다.'), button('여행 날짜 정하기', () => { setTab('settings'); $('#trip-start').focus(); }, 'btn main'));
   let body = [];
   if (state.day === 'todo') {
-    body = [todoView(todos)];
+    body = [
+      todos.length ? h('h2', { class: 'group' }, '예약하고 확인하기') : null, todos.length ? todoView(todos) : null,
+      h('h2', { class: 'group' }, '준비물'), packingView()];
   } else if (state.day === 'none') {
     body = [h('p', { class: 'lead' }, '가고 싶지만 날짜를 못 정한 곳입니다. 날짜를 고르면 그날 일정에 들어갑니다.'), ...undatedView(undated, dates)];
   } else if (state.day) {
     const entries = dayEntries(state.items, state.day);
     const focus = state.day === today ? focusEntry(entries, timeInJapan()) : null;
-    const stay = stayFor(state.items, state.day);
-    const last = entries.at(-1);
-    // 그날 마지막 일정에서 숙소로 돌아가는 길
-    const home = stay && last && last.item.id !== stay.id ? leg(last, { item: stay, type: 'start' }) : null;
-    body = [sign(dates, entries, today, focus),
-      entries.length
-        ? h('ol', { class: 'line' }, entries.flatMap((entry, i) => [i ? leg(entries[i - 1], entry) : null, stop(entry, state.day, focus?.current && focus.entry === entry)]), home)
-        : h('p', { class: 'lead' }, '아직 일정이 없습니다.'),
-      button(`${dayLabel(state.day)}에 추가`, () => edit({ date: state.day }), 'btn add-day')];
+    body = dayView(dates, entries, today, focus);
   }
-  plan.replaceChildren(...[dates.length ? dayStrip(dates, undated, today) : null, todos.length ? todoBar(todos) : null, noDates, ...body].filter(Boolean));
+  // 여행 중에는 준비 목록보다 일정이 먼저다.
+  const bar = dates.length || state.day === 'todo' ? todoBar(todos) : null;
+  const barLast = state.day !== 'todo' && dates.includes(today);
+  plan.replaceChildren(...[dates.length ? dayStrip(dates, undated, today) : null, barLast ? null : bar, noDates, ...body, barLast ? bar : null].filter(Boolean));
   const strip = plan.querySelector('.strip');
   const active = strip?.querySelector('[aria-pressed=true]');
   if (strip) strip.scrollLeft = scrolled;
   if (active && (active.offsetLeft < strip.scrollLeft || active.offsetLeft + active.offsetWidth > strip.scrollLeft + strip.clientWidth)) strip.scrollLeft = active.offsetLeft - 16;
+  alignPhoto();
 }
 
 // ---------- 지도와 검색 ----------
 
+function openKey() {
+  setTab('settings');
+  $('#key-more').open = true;
+  $('#api-key').focus();
+}
+
 function mapNotice(message, action) {
+  const status = $('#map-status');
+  status.classList.toggle('on', Boolean(map));
+  status.textContent = map ? '연결되어 있습니다' : message.includes('불러오는 중') ? '연결하는 중입니다' : !state.apiKey ? '아직 연결하지 않았습니다' : navigator.onLine ? '연결하지 못했습니다. 지도 화면의 안내를 확인하세요.' : '인터넷에 연결되면 지도를 불러옵니다';
   const box = $('#map-notice');
   box.hidden = !message;
   box.replaceChildren(...(message ? [h('p', {}, message), action && button(action.label, action.run, 'btn main')].filter(Boolean) : []));
 }
 
-function pin(item) {
-  return h('span', { class: `pin ${item.id === state.selectedId ? 'selected' : ''} ${itemDone(item) ? 'done' : ''}`, 'data-kind': item.kind }, markOf(item));
+function pin(item, order) {
+  return h('span', { class: `pin ${item.id === state.selectedId ? 'selected' : ''} ${itemDone(item) ? 'done' : ''}`, 'data-kind': item.kind }, markOf(item), order > 0 && h('b', { class: 'pin-order' }, String(order)));
 }
 
 function showOnMap({ lat, lng }) {
@@ -459,13 +524,24 @@ function renderMap() {
     h('div', { class: 'actions' }, !state.cardOpen && linkOut('대중교통 길찾기', directionsUrl(null, target, 'transit'), 'btn main'), toggle),
   ].filter(Boolean) : []));
   if (!map) return;
-  const visible = visibleItems();
-  map.show(located(visible).map((i) => ({
-    position: { lat: i.lat, lng: i.lng }, title: i.name, content: pin(i), selected: i.id === state.selectedId,
+  // 넓은 화면에서 일정을 보고 있으면 지도도 그날만 보여준다.
+  const beside = wide.matches && state.tab === 'plan' && /^\d/.test(state.day);
+  const day = beside ? state.day : state.date;
+  const visible = beside ? state.items.filter((i) => dayEntries([i], day).length || stayFor([i], day)) : visibleItems();
+  const pins = located(visible);
+  // 하루만 볼 때는 가는 순서대로 번호를 붙인다.
+  const order = /^\d/.test(day) ? dayEntries(pins, day).filter((e) => e.type === 'start' && e.item.kind !== 'stay').map((e) => e.item.id) : [];
+  map.show(pins.map((i) => ({
+    position: { lat: i.lat, lng: i.lng }, title: i.name, order: order.indexOf(i.id) + 1, content: pin(i, order.indexOf(i.id) + 1), selected: i.id === state.selectedId,
     onClick: () => (wide.matches ? openBeside(i) : select(i.id)),
   })));
-  const missing = visible.length - located(visible).length;
-  $('#unlocated').textContent = missing ? `지도에 위치가 없는 항목 ${missing}개` : '';
+  const missing = visible.length - pins.length;
+  $('#unlocated').textContent = missing ? `지도에 없는 일정 ${missing}개` : '';
+  // 보는 날이 바뀌면 그날 핀이 모두 보이게 맞춘다. 지도가 숨어 있으면 보일 때 맞춘다.
+  if (day !== fittedDay && pins.length && $('#map').offsetWidth) {
+    fittedDay = day;
+    map.fit(pins.map((i) => ({ lat: i.lat, lng: i.lng })));
+  }
 }
 
 function closePick() {
@@ -555,7 +631,7 @@ async function startGoogle() {
   if (map || starting) return;
   $('#search').disabled = true;
   if (!state.apiKey) {
-    mapNotice('구글 API 키를 넣으면 장소 검색과 통합 지도를 쓸 수 있습니다. 키가 없어도 목록, 일정, 길찾기는 쓸 수 있습니다.', { label: 'API 키 넣기', run: () => { setTab('settings'); $('#api-key').focus(); } });
+    mapNotice('구글 API 키를 넣으면 장소 검색과 통합 지도를 쓸 수 있습니다. 키가 없어도 목록, 일정, 길찾기는 쓸 수 있습니다.', { label: 'API 키 넣기', run: openKey });
     return;
   }
   if (!navigator.onLine) { mapNotice('인터넷에 연결되면 지도가 나타납니다. 목록과 일정은 지금도 볼 수 있습니다.'); return; }
@@ -566,7 +642,7 @@ async function startGoogle() {
       map = null;
       search = null;
       $('#search').disabled = true;
-      mapNotice('구글이 API 키를 거절했습니다. 키, 결제 설정, 허용한 웹 주소, Maps JavaScript API 사용 여부를 확인하세요.', { label: '설정 확인', run: () => setTab('settings') });
+      mapNotice('구글이 API 키를 거절했습니다. 키, 결제 설정, 허용한 웹 주소, Maps JavaScript API 사용 여부를 확인하세요.', { label: '설정 확인', run: openKey });
       render();
     });
     map = await createMap($('#map'), state.mapId);
@@ -575,7 +651,8 @@ async function startGoogle() {
     mapNotice('');
     render();
     await refreshCoords();
-    map?.fit(located(state.items).map((i) => ({ lat: i.lat, lng: i.lng })));
+    fittedDay = null; // 위치를 새로 받았으니 다시 맞춘다.
+    renderMap();
   } catch (error) {
     console.error(error);
     if (!map) mapNotice(error.message || '지도를 불러오지 못했습니다.', { label: '다시 시도', run: startGoogle });
@@ -599,6 +676,8 @@ function fillSettings() {
   $('#trip-end').value = state.trip.end;
   $('#api-key').value = state.apiKey;
   $('#map-id').value = state.mapId;
+  $('#key-more').open = !state.apiKey;
+  $('#key-more summary').textContent = state.apiKey ? '키 바꾸기' : '키 넣기';
   $('#origin').textContent = `${location.origin}/*`;
 }
 
@@ -624,7 +703,7 @@ async function saveKey(event) {
 }
 
 function downloadBackup() {
-  const url = URL.createObjectURL(new Blob([makeBackup(state.items, state.trip)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([makeBackup(state.items, state.trip, new Date(), state.packing)], { type: 'application/json' }));
   h('a', { href: url, download: `기타큐슈여행-${todayInJapan()}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
@@ -636,25 +715,27 @@ async function readBackup(event) {
   const box = $('#restore');
   let backup;
   try { backup = parseBackup(await file.text()); } catch (error) { box.replaceChildren(h('p', { class: 'warn' }, error.message)); return; }
-  const finish = async (items, trip) => {
+  const finish = async (items, trip, packing) => {
     const done = await attempt(async () => {
       await change(() => store.replaceAll(items));
       await store.setSetting('trip', trip);
       state.trip = trip;
-    }, '복원하지 못했습니다. 다시 시도하세요.');
+      await store.setSetting('packing', packing);
+      state.packing = packing;
+    }, '불러오지 못했습니다. 다시 시도하세요.');
     if (!done) return;
     box.replaceChildren();
     fillSettings();
     render();
-    toast('백업을 복원했습니다.');
+    toast('파일을 불러왔습니다.');
     if (map) refreshCoords();
   };
   const hasTrip = state.trip.start || state.trip.end;
   box.replaceChildren(
-    h('p', {}, `백업 파일에 항목 ${backup.items.length}개가 있습니다. 지금 저장된 항목은 ${state.items.length}개입니다.`),
+    h('p', {}, `불러올 파일에 항목 ${backup.items.length}개가 있습니다. 지금 저장된 항목은 ${state.items.length}개입니다.`),
     h('div', { class: 'actions' },
-      button('합치기', () => finish(mergeItems(state.items, backup.items), hasTrip ? state.trip : backup.trip), 'btn main'),
-      button(`지금 있는 ${state.items.length}개를 지우고 바꾸기`, () => finish(backup.items, backup.trip), 'btn danger'),
+      button('합치기', () => finish(mergeItems(state.items, backup.items), hasTrip ? state.trip : backup.trip, mergePacking(state.packing, backup.packing ?? [])), 'btn main'),
+      button(`지금 있는 ${state.items.length}개를 지우고 바꾸기`, () => finish(backup.items, backup.trip, backup.packing ?? state.packing), 'btn danger'),
       button('취소', () => box.replaceChildren(), 'btn')));
 }
 
@@ -681,7 +762,7 @@ function renderHeader() {
   const { start, end } = state.trip;
   const left = start ? Math.round((Date.parse(start) - Date.parse(todayInJapan())) / 86400000) : null;
   const range = start ? dayLabel(start) + (end ? ` ~ ${dayLabel(end)}` : '') : '';
-  $('#trip').textContent = !start ? '여행 날짜를 정해보세요' : left > 0 ? `${range}, ${left}일 남음` : end && todayInJapan() <= end ? `여행 ${1 - left}일째` : range;
+  $('#trip').textContent = !start ? '여행 날짜를 정해보세요' : left > 0 ? `떠나기까지 ${left}일` : end && todayInJapan() <= end ? `여행 ${1 - left}일째` : range;
   $('#offline').hidden = navigator.onLine;
 }
 
@@ -699,6 +780,7 @@ function render() {
 async function reload() {
   state.items = await store.all();
   state.trip = (await store.getSetting('trip')) ?? state.trip;
+  state.packing = normalizePacking(await store.getSetting('packing'));
   render();
 }
 
@@ -730,6 +812,7 @@ async function start() {
   wide.addEventListener('change', () => setTab(state.tab));
   addEventListener('online', () => { renderHeader(); startGoogle(); });
   addEventListener('offline', () => { renderHeader(); if (!map) startGoogle(); });
+  addEventListener('resize', alignPhoto);
   otherTabs?.addEventListener('message', reload);
 
   fillSettings();

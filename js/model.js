@@ -71,6 +71,9 @@ export function normalizeItem(raw) {
     link: safeUrl(raw.link),
     done: raw.done === true,
     doneEnd: raw.doneEnd === true,
+    deadline: asTime(raw.deadline),
+    deadlineNote: text(raw.deadlineNote),
+    cashOnly: raw.cashOnly === true,
     todo: text(raw.todo),
     todoDone: raw.todoDone === true,
     closed: Array.isArray(raw.closed) ? [0, 1, 2, 3, 4, 5, 6].filter((day) => raw.closed.includes(day)) : [],
@@ -84,6 +87,11 @@ export function normalizeItem(raw) {
     details,
   };
 }
+
+/** 장소와 상관없는 준비물. 이름이 없는 것은 버린다. */
+export const normalizePacking = (list) => (Array.isArray(list) ? list : [])
+  .map((raw) => ({ id: text(raw?.id) || crypto.randomUUID(), text: text(raw?.text), done: raw?.done === true }))
+  .filter((entry) => entry.text);
 
 /** 매주 쉬는 요일(0은 일요일)에 해당하는 날짜인지 */
 export const isClosedOn = (item, date) => isDate(date) && (item.closed ?? []).includes(new Date(`${date}T00:00:00Z`).getUTCDay());

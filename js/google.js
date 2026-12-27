@@ -24,8 +24,16 @@ export function loadGoogle(key, onAuthError) {
   return loading;
 }
 
+const PIN_GAP = 38;
+
+/** 같은 건물에 있는 핀은 옆으로 한 칸씩 벌린다. 핀마다 몇 칸 옮길지 돌려준다. */
+export function spread(pins) {
+  const NEAR = 0.00025; // 약 25m
+  return pins.map(({ position: a }, i) => pins.slice(0, i).filter(({ position: b }) => Math.abs(a.lat - b.lat) < NEAR && Math.abs(a.lng - b.lng) < NEAR).length);
+}
+
 export async function createMap(element, mapId) {
-  const { Map: GoogleMap } = await google.maps.importLibrary('maps');
+  const { Map: GoogleMap, Polyline } = await google.maps.importLibrary('maps');
   const { AdvancedMarkerElement } = await google.maps.importLibrary('marker');
   const map = new GoogleMap(element, {
     center: CENTER,
@@ -37,12 +45,17 @@ export async function createMap(element, mapId) {
     fullscreenControl: false,
   });
   let markers = [];
+  // 하루 동안 가는 순서. 실제 길이 아니라 순서만 보여주는 점선이다.
+  const route = new Polyline({ map, clickable: false, strokeOpacity: 0, icons: [{ icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: '#0066b3', fillOpacity: 0.6, strokeOpacity: 0, scale: 2 }, offset: '0', repeat: '9px' }] });
   let here = null;
   return {
     show(pins) {
       for (const marker of markers) marker.map = null;
-      markers = pins.map(({ position, title, content, selected, onClick }) => {
-        const marker = new AdvancedMarkerElement({ map, position, title, content, gmpClickable: true, zIndex: selected ? 10 : 1 });
+      route.setPath(pins.filter((p) => p.order > 0).sort((a, b) => a.order - b.order).map((p) => p.position));
+      const shift = spread(pins);
+      markers = pins.map(({ position, title, content, selected, order, onClick }, i) => {
+        if (shift[i]) content.style.translate = `${shift[i] * PIN_GAP}px`;
+        const marker = new AdvancedMarkerElement({ map, position, title, content, gmpClickable: true, zIndex: selected ? 100 : order > 0 ? 50 - order : 1 });
         marker.addEventListener('gmp-click', onClick);
         return marker;
       });

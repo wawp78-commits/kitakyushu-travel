@@ -51,6 +51,10 @@ export function openForm(source, onSave) {
       field('주소 또는 지도 검색어', 'address', { wide: true, placeholder: draft.placeId ? '구글 장소와 연결됨' : '비워두면 이름으로 찾습니다' }),
       field('링크', 'link', { wide: true, inputmode: 'url', placeholder: '예약 페이지나 참고할 글' }),
       field('메모', 'memo', { rows: 3, wide: true }),
+      field('늦으면 안 되는 시각', 'deadline', { type: 'time' }),
+      field('무엇의 마감인가요', 'deadlineNote', { placeholder: '막차, 입장 마감 등' }),
+      h('label', { class: 'switch wide' }, h('span', {}, '현금만 받는 곳'),
+        h('input', { type: 'checkbox', role: 'switch', checked: draft.cashOnly === true, onchange: (e) => { draft.cashOnly = e.target.checked; dirty = true; } })),
       field('출발 전 할 일', 'todo', { wide: true, placeholder: '예약하기, 시간 확인하기 등' }),
       ...(draft.kind === 'stay' || draft.kind === 'move' ? [] : [closedDays()]),
     );

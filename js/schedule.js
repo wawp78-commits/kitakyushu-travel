@@ -52,7 +52,9 @@ const arrived = ({ item, type }, now) => item.kind === 'move' && type === 'start
  */
 export function focusEntry(entries, now) {
   const open = entries.filter((e) => !entryDone(e) && (e.time || e.type === 'start'));
-  const started = open.filter((e) => e.time && e.time <= now).at(-1);
+  // 뒤 일정을 이미 다녀왔으면 표시를 빠뜨린 앞 일정으로 돌아가지 않는다.
+  const last = entries.findLastIndex((e) => entryDone(e) && e.time && e.time <= now);
+  const started = open.filter((e) => e.time && e.time <= now && entries.indexOf(e) > last).at(-1);
   if (started && !arrived(started, now)) return { entry: started, current: true };
   const next = open.find((e) => e.time && e.time > now) ?? open.find((e) => !e.time);
   return next ? { entry: next, current: false } : null;
@@ -60,6 +62,15 @@ export function focusEntry(entries, now) {
 
 /** 지금(HH:MM) 이후에 갈 곳. 진행 중인 일정도 포함한다. */
 export const nextEntry = (entries, now) => focusEntry(entries, now)?.entry ?? null;
+
+export const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** 아직 마치지 않은 일정 가운데 가장 먼저 오는 마감 시각과 남은 분 */
+export function nextDeadline(entries, now) {
+  const [entry] = entries.filter((e) => e.type === 'start' && !entryDone(e) && e.item.deadline && e.item.deadline >= now)
+    .sort((a, b) => a.item.deadline.localeCompare(b.item.deadline));
+  return entry ? { item: entry.item, left: minutes(entry.item.deadline) - minutes(now) } : null;
+}
 
 /** 그날 밤 묵는 숙소 */
 export function stayFor(items, date) {

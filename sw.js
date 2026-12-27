@@ -1,6 +1,7 @@
 // 앱 파일만 저장한다. 구글 지도 응답은 저장하지 않는다.
-const CACHE = 'kitakyushu-travel-v7';
+const CACHE = 'kitakyushu-travel-v9';
 const FILES = ['./', 'styles.css', 'icon.svg', 'mascot.svg', 'manifest.webmanifest',
+  'assets/mojiko.jpg', 'assets/title.woff2', 'assets/text-regular.woff2', 'assets/text-bold.woff2', 'assets/FONTS.txt',
   ...['app', 'backup', 'coords', 'dom', 'form', 'google', 'links', 'model', 'schedule', 'store'].map((n) => `js/${n}.js`)];
 const urls = new Set(FILES.map((f) => new URL(f, self.registration.scope).href));
 
